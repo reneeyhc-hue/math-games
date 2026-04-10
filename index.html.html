@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Area Counting - iPad Edition</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; text-align: center; background-color: #f0f4f8; padding: 10px; touch-action: manipulation; }
+        .container { max-width: 600px; margin: auto; background: white; padding: 20px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        
+        .mode-selector { display: flex; justify-content: center; gap: 15px; margin-bottom: 20px; }
+        .mode-btn { padding: 15px 25px; font-size: 1.1rem; border: 3px solid #dfe6e9; border-radius: 12px; cursor: pointer; background: white; font-weight: bold; transition: 0.2s; flex: 1; }
+        .mode-btn.active { border-color: #3498db; background: #e1f5fe; color: #0288d1; }
+        
+        .game-board { position: relative; width: 400px; height: 400px; margin: 0 auto; border: 3px solid #34495e; background: white; }
+        .layer { position: absolute; top: 0; left: 0; width: 400px; height: 400px; display: grid; grid-template-columns: repeat(10, 40px); grid-template-rows: repeat(10, 40px); }
+
+        .color-cell { width: 40px; height: 40px; }
+        .color-cell.full { background-color: #ffca28; transform: scale(0.9); border-radius: 4px; } 
+        .color-cell.half { background-color: #4fc3f7; transform: scale(0.8); border-radius: 50%; } 
+
+        #shape-svg { position: absolute; top: 0; left: 0; width: 400px; height: 400px; z-index: 5; pointer-events: none; }
+        .shape-path { fill: rgba(52, 152, 219, 0.1); stroke: #2980b9; stroke-width: 5; stroke-linejoin: round; }
+        .line-cell { border: 0.5px solid #bdc3c7; box-sizing: border-box; pointer-events: none; }
+        .text-cell { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 16px; cursor: pointer; user-select: none; z-index: 20; }
+
+        .nav { margin-bottom: 15px; display: flex; justify-content: center; gap: 5px; }
+        .nav-btn { padding: 8px 12px; background: #95a5a6; color: white; border: none; border-radius: 5px; }
+        .nav-btn.active-lvl { background: #e74c3c; }
+
+        .controls { margin-top: 20px; }
+        .total-box { font-size: 1.5rem; font-weight: bold; color: #e74c3c; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2 style="margin:0 0 10px 0;">Find the Area</h2>
+    
+    <div class="nav">
+        <button id="b1" class="nav-btn" onclick="switchLevel(1)">Q1</button>
+        <button id="b2" class="nav-btn" onclick="switchLevel(2)">Q2</button>
+        <button id="b3" class="nav-btn" onclick="switchLevel(3)">Q3</button>
+        <button id="b4" class="nav-btn" onclick="switchLevel(4)">Q4</button>
+    </div>
+
+    <div class="mode-selector">
+        <button id="mode-full" class="mode-btn active" onclick="setMode('full')">🟨 Full Square<br>(Counts 1, 2, 3...)</button>
+        <button id="mode-half" class="mode-btn" onclick="setMode('half')">🔵 Half Square<br>(Two = One Unit)</button>
+    </div>
+
+    <div class="game-board">
+        <div id="color-layer" class="layer" style="z-index:1"></div>
+        <svg id="shape-svg"><path id="level-path" class="shape-path" d=""></path></svg>
+        <div id="grid-layer" class="layer" style="z-index:10"></div>
+        <div id="click-layer" class="layer" style="z-index:20"></div>
+    </div>
+
+    <div class="controls">
+        <div class="total-box">Area: <span id="counter">0</span> Units</div>
+        <button onclick="resetCurrent()" style="padding:10px 20px; background:#bdc3c7; border:none; border-radius:8px;">Clear Shape</button>
+    </div>
+</div>
+
+<script>
+    let currentLvl = 1;
+    let currentMode = 'full';
+    let memory = { 1: [], 2: [], 3: [], 4: [] }; 
+
+    const shapes = {
+        1: "M 80,80 L 320,320 L 80,320 Z",
+        2: "M 200,40 L 360,200 L 200,360 L 40,200 Z",
+        3: "M 120,80 L 280,80 L 360,160 L 360,240 L 280,320 L 120,320 L 40,240 L 40,160 Z",
+        4: "M 80,160 L 200,40 L 320,160 L 320,320 L 80,320 Z"
+    };
+
+    function init() {
+        const cl = document.getElementById('click-layer');
+        const gl = document.getElementById('grid-layer');
+        const col = document.getElementById('color-layer');
+        for (let i = 0; i < 100; i++) {
+            col.innerHTML += `<div class="color-cell" id="c${i}"></div>`;
+            gl.innerHTML += `<div class="line-cell"></div>`;
+            cl.innerHTML += `<div class="text-cell" onclick="handleTap(${i})"></div>`;
+        }
+        switchLevel(1);
+    }
+
+    function setMode(m) {
+        currentMode = m;
+        document.getElementById('mode-full').classList.toggle('active', m === 'full');
+        document.getElementById('mode-half').classList.toggle('active', m === 'half');
+    }
+
+    function switchLevel(lvl) {
+        currentLvl = lvl;
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active-lvl'));
+        document.getElementById('b' + lvl).classList.add('active-lvl');
+        document.getElementById('level-path').setAttribute('d', shapes[lvl]);
+        render();
+    }
+
+    function handleTap(idx) {
+        let list = memory[currentLvl];
+        let found = list.findIndex(item => item.idx === idx);
+        if (found > -1) list.splice(found, 1);
+        else list.push({idx: idx, type: currentMode});
+        render();
+    }
+
+    function render() {
+        const textCells = document.querySelectorAll('.text-cell');
+        const colorCells = document.querySelectorAll('.color-cell');
+        let list = memory[currentLvl];
+        
+        textCells.forEach(c => c.innerText = '');
+        colorCells.forEach(c => { c.className = 'color-cell'; });
+
+        let fulls = 0;
+        let halves = 0;
+
+        list.forEach((item) => {
+            colorCells[item.idx].classList.add(item.type);
+            if(item.type === 'full') {
+                fulls++;
+                // Numbering logic: current full count + any completed half-pairs
+                textCells[item.idx].innerText = fulls + Math.ceil(halves / 2);
+            } else {
+                halves++;
+                // Numbering logic: the half pair gets the next unit number
+                textCells[item.idx].innerText = fulls + Math.ceil(halves / 2);
+            }
+        });
+
+        let total = fulls + (halves / 2);
+        document.getElementById('counter').innerText = total;
+    }
+
+    function resetCurrent() { memory[currentLvl] = []; render(); }
+    init();
+</script>
+</body>
+</html>
